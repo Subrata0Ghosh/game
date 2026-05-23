@@ -1,0 +1,518 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>WAVEFORM</title>
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Space+Mono&display=swap" rel="stylesheet">
+<script src="https://cdn.tailwindcss.com"></script>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+<style>
+:root{--bg:#060610;--fg:#e0e8f0;--muted:#3a3f5c;--accent:#00ffd5;--danger:#ff2d55;--gold:#ffd700;--card:#0d0d1a;--border:#1a1a2e}
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font-family:'Space Mono',monospace;overflow:hidden;height:100vh;width:100vw;user-select:none}
+canvas{display:block;position:fixed;inset:0;z-index:0}
+.orb{font-family:'Orbitron',sans-serif}
+.overlay{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;z-index:20;background:rgba(6,6,16,0.92);backdrop-filter:blur(16px)}
+.overlay.hidden{display:none}
+.glow-t{text-shadow:0 0 30px rgba(0,255,213,0.5),0 0 60px rgba(0,255,213,0.15)}
+.btn-go{background:linear-gradient(135deg,#00ffd5,#00b89c);color:#060610;font-family:'Orbitron',sans-serif;font-weight:700;padding:14px 52px;border:none;border-radius:8px;font-size:17px;cursor:pointer;transition:all .3s;letter-spacing:3px}
+.btn-go:hover{transform:translateY(-3px);box-shadow:0 0 40px rgba(0,255,213,0.45)}
+.btn-go:active{transform:translateY(0)}
+.hud{position:fixed;top:0;left:0;right:0;padding:14px 20px;display:flex;justify-content:space-between;align-items:flex-start;z-index:10;pointer-events:none}
+.hud-block{text-align:center;min-width:80px}
+.hud-label{font-size:9px;text-transform:uppercase;letter-spacing:2px;color:var(--muted);margin-bottom:2px}
+.hud-val{font-family:'Orbitron',sans-serif;font-size:20px;font-weight:700}
+.params{position:fixed;bottom:70px;left:50%;transform:translateX(-50%);z-index:10;pointer-events:none;display:flex;gap:50px}
+.param-box{text-align:center}
+.param-track{width:110px;height:4px;background:var(--border);border-radius:2px;overflow:hidden;margin-top:4px}
+.param-fill{height:100%;border-radius:2px;transition:width .1s ease}
+.touch-controls{position:fixed;bottom:12px;left:50%;transform:translateX(-50%);z-index:15;display:none;gap:10px;align-items:center}
+@media(pointer:coarse){.touch-controls{display:flex}}
+.t-btn{width:52px;height:52px;border-radius:12px;border:1px solid var(--border);background:rgba(13,13,26,0.85);color:var(--fg);font-size:18px;display:flex;align-items:center;justify-content:center;cursor:pointer;-webkit-tap-highlight-color:transparent;transition:background .15s}
+.t-btn:active{background:rgba(0,255,213,0.15)}
+.t-divider{width:1px;height:36px;background:var(--border);margin:0 6px}
+.next-preview{position:fixed;top:60px;right:16px;z-index:10;pointer-events:none;text-align:right}
+.preview-canvas{border:1px solid var(--border);border-radius:6px;background:rgba(13,13,26,0.7)}
+@keyframes fadeUp{from{opacity:0;transform:translateY(24px)}to{opacity:1;transform:translateY(0)}}
+.anim-in{animation:fadeUp .5s ease-out both}
+@keyframes pulse{0%,100%{opacity:.6}50%{opacity:1}}
+.pulse-slow{animation:pulse 2s ease-in-out infinite}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important}}
+</style>
+</head>
+<body>
+
+<canvas id="gc"></canvas>
+
+<!-- HUD -->
+<div class="hud" id="hud" style="display:none">
+  <div class="hud-block"><div class="hud-label">Score</div><div class="hud-val" id="hScore" style="color:var(--gold)">0</div></div>
+  <div class="hud-block"><div class="hud-label">Combo</div><div class="hud-val" id="hCombo" style="color:var(--accent)">x0</div></div>
+  <div class="hud-block"><div class="hud-label">Level</div><div class="hud-val" id="hLevel" style="color:var(--fg)">1</div></div>
+  <div class="hud-block"><div class="hud-label">Lives</div><div class="hud-val" id="hLives" style="color:var(--danger)">3</div></div>
+</div>
+
+<!-- Parameter bars -->
+<div class="params" id="params" style="display:none">
+  <div class="param-box"><div class="hud-label" style="color:var(--accent)">Amplitude</div><div class="param-track"><div class="param-fill" id="ampBar" style="background:var(--accent);width:46%"></div></div></div>
+  <div class="param-box"><div class="hud-label" style="color:#a78bfa">Frequency</div><div class="param-track"><div class="param-fill" id="freqBar" style="background:#a78bfa;width:42%"></div></div></div>
+</div>
+
+<!-- Next target preview -->
+<div class="next-preview" id="nextPrev" style="display:none">
+  <div class="hud-label" style="color:var(--danger);margin-bottom:4px">Next Target</div>
+  <canvas id="prevCvs" class="preview-canvas" width="100" height="60"></canvas>
+</div>
+
+<!-- Touch controls -->
+<div class="touch-controls" id="touchCtrl">
+  <button class="t-btn" id="tAU"><i class="fas fa-chevron-up"></i></button>
+  <button class="t-btn" id="tAD"><i class="fas fa-chevron-down"></i></button>
+  <div class="t-divider"></div>
+  <button class="t-btn" id="tFU"><i class="fas fa-plus"></i></button>
+  <button class="t-btn" id="tFD"><i class="fas fa-minus"></i></button>
+</div>
+
+<!-- Menu -->
+<div class="overlay" id="menuOv">
+  <div class="text-center anim-in" style="max-width:380px;padding:20px">
+    <h1 class="orb glow-t mb-3" style="font-size:48px;font-weight:900;color:var(--accent)">WAVEFORM</h1>
+    <p class="mb-1" style="color:var(--muted);font-size:15px">Sculpt your wave. Pass through the gates.</p>
+    <p class="mb-8" style="color:var(--muted);font-size:13px">Match amplitude and frequency to survive.</p>
+    <div class="mb-8 text-left mx-auto" style="max-width:260px">
+      <div class="flex items-center gap-3 mb-3">
+        <div class="flex gap-1"><span style="background:var(--card);border:1px solid var(--border);border-radius:4px;padding:2px 8px;font-family:Orbitron;font-size:11px;color:var(--accent)">W</span><span style="background:var(--card);border:1px solid var(--border);border-radius:4px;padding:2px 8px;font-family:Orbitron;font-size:11px;color:var(--accent)">S</span></div>
+        <span style="font-size:13px">Adjust amplitude</span>
+      </div>
+      <div class="flex items-center gap-3 mb-3">
+        <div class="flex gap-1"><span style="background:var(--card);border:1px solid var(--border);border-radius:4px;padding:2px 8px;font-family:Orbitron;font-size:11px;color:#a78bfa">A</span><span style="background:var(--card);border:1px solid var(--border);border-radius:4px;padding:2px 8px;font-family:Orbitron;font-size:11px;color:#a78bfa">D</span></div>
+        <span style="font-size:13px">Adjust frequency</span>
+      </div>
+      <div class="flex items-center gap-3">
+        <i class="fas fa-bullseye" style="color:var(--danger);width:50px;text-align:center"></i>
+        <span style="font-size:13px">Shape your wave to match the gate</span>
+      </div>
+    </div>
+    <button class="btn-go" id="btnStart">LAUNCH</button>
+  </div>
+</div>
+
+<!-- Game Over -->
+<div class="overlay hidden" id="overOv">
+  <div class="text-center anim-in" style="max-width:340px;padding:20px">
+    <h2 class="orb mb-2" style="font-size:34px;font-weight:900;color:var(--danger)">SIGNAL LOST</h2>
+    <p class="mb-6" style="color:var(--muted);font-size:13px">Your wave collapsed.</p>
+    <div class="mb-2"><div class="hud-label">Final Score</div><div class="orb" id="fScore" style="font-size:40px;font-weight:900;color:var(--gold)">0</div></div>
+    <div class="mb-6"><div class="hud-label">Best Score</div><div class="orb" id="bScore" style="font-size:20px;font-weight:700;color:var(--accent)">0</div></div>
+    <button class="btn-go" id="btnRetry">RETRY</button>
+  </div>
+</div>
+
+<script>
+/* ========== Canvas Setup ========== */
+const cv = document.getElementById('gc');
+const c = cv.getContext('2d');
+let W, H;
+function resize(){ W = cv.width = innerWidth; H = cv.height = innerHeight; }
+resize();
+addEventListener('resize', resize);
+
+/* Preview canvas */
+const pvCv = document.getElementById('prevCvs');
+const pvC = pvCv.getContext('2d');
+
+/* ========== Constants ========== */
+const AMIN = 20, AMAX = 150, FMIN = 1, FMAX = 7;
+const CX_R = 0.28; // Check zone at 28% from left
+
+/* ========== Game State ========== */
+const G = {
+  st:'menu', score:0, lives:3, combo:0, lvl:1,
+  best:+(localStorage.getItem('wf_b')||0),
+  amp:80, freq:3.5,
+  tgts:[], pts:[], bgP:[],
+  t:0, shake:0, flash:0, flashCol:'#00ffd5',
+  spT:0, spI:210, gap:60, spd:1.2,
+  fbTxt:'', fbT:0, fbCol:'#00ffd5',
+  nextAmp:null, nextFreq:null
+};
+
+/* Background particles */
+function initBg(){
+  G.bgP=[];
+  for(let i=0;i<55;i++) G.bgP.push({
+    x:Math.random()*2e3, y:Math.random()*1200,
+    r:Math.random()*1.5+.3, s:Math.random()*.25+.06,
+    a:Math.random()*.18+.04
+  });
+}
+initBg();
+
+/* ========== Input ========== */
+const K={};
+addEventListener('keydown',e=>{K[e.key.toLowerCase()]=true; if(['w','s','a','d','arrowup','arrowdown','arrowleft','arrowright'].includes(e.key.toLowerCase())) e.preventDefault();});
+addEventListener('keyup',e=>K[e.key.toLowerCase()]=false);
+
+/* Touch controls */
+const tState={au:false,ad:false,fu:false,fd:false};
+function bindTouch(id,key){
+  const el=document.getElementById(id);
+  el.addEventListener('touchstart',e=>{e.preventDefault();tState[key]=true},{passive:false});
+  el.addEventListener('touchend',e=>{e.preventDefault();tState[key]=false},{passive:false});
+  el.addEventListener('mousedown',()=>tState[key]=true);
+  el.addEventListener('mouseup',()=>tState[key]=false);
+  el.addEventListener('mouseleave',()=>tState[key]=false);
+}
+bindTouch('tAU','au'); bindTouch('tAD','ad');
+bindTouch('tFU','fu'); bindTouch('tFD','fd');
+
+/* ========== Wave Function ========== */
+function wY(x,amp,freq,t){
+  return H/2 + Math.sin(x*freq*0.015 + t*0.02)*amp;
+}
+
+/* ========== Game Functions ========== */
+function startGame(){
+  G.st='playing'; G.score=0; G.lives=3; G.combo=0; G.lvl=1;
+  G.amp=80; G.freq=3.5; G.tgts=[]; G.pts=[];
+  G.t=0; G.shake=0; G.flash=0;
+  G.spT=120; G.spI=210; G.gap=60; G.spd=1.2;
+  G.fbTxt=''; G.fbT=0; G.nextAmp=null; G.nextFreq=null;
+  document.getElementById('menuOv').classList.add('hidden');
+  document.getElementById('overOv').classList.add('hidden');
+  document.getElementById('hud').style.display='flex';
+  document.getElementById('params').style.display='flex';
+  document.getElementById('nextPrev').style.display='block';
+  document.getElementById('touchCtrl').style.display='';
+  /* Generate first target preview */
+  genNext();
+}
+
+function endGame(){
+  G.st='over';
+  if(G.score>G.best){G.best=G.score;localStorage.setItem('wf_b',G.best);}
+  document.getElementById('fScore').textContent=G.score;
+  document.getElementById('bScore').textContent=G.best;
+  document.getElementById('overOv').classList.remove('hidden');
+  document.getElementById('hud').style.display='none';
+  document.getElementById('params').style.display='none';
+  document.getElementById('nextPrev').style.display='none';
+}
+
+function genNext(){
+  G.nextAmp = Math.round(AMIN + Math.random()*(AMAX-AMIN));
+  G.nextFreq = Math.round((FMIN + Math.random()*(FMAX-FMIN))*10)/10;
+}
+
+function spawnTarget(){
+  if(G.nextAmp===null) genNext();
+  G.tgts.push({
+    x:W+80, amp:G.nextAmp, freq:G.nextFreq,
+    spd:G.spd, checked:false, passed:false, fadeOut:1
+  });
+  genNext();
+}
+
+function emitPts(x,y,col,n){
+  for(let i=0;i<n;i++){
+    const a=Math.random()*Math.PI*2, s=Math.random()*5+1.5;
+    G.pts.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,
+      life:1,dc:.016+Math.random()*.02,r:Math.random()*3.5+1,col});
+  }
+}
+
+function feedback(txt,col){G.fbTxt=txt;G.fbCol=col;G.fbT=70;}
+
+function updateHUD(){
+  document.getElementById('hScore').textContent=G.score;
+  document.getElementById('hCombo').textContent='x'+G.combo;
+  document.getElementById('hLevel').textContent=G.lvl;
+  document.getElementById('hLives').textContent=G.lives;
+  const ap=((G.amp-AMIN)/(AMAX-AMIN))*100;
+  const fp=((G.freq-FMIN)/(FMAX-FMIN))*100;
+  document.getElementById('ampBar').style.width=ap+'%';
+  document.getElementById('freqBar').style.width=fp+'%';
+}
+
+function drawPreview(){
+  pvC.clearRect(0,0,100,60);
+  if(G.nextAmp===null) return;
+  const pAmp=G.nextAmp, pFreq=G.nextFreq;
+  /* Draw target wave preview */
+  pvC.beginPath();
+  for(let x=0;x<100;x+=1){
+    const y=30+Math.sin(x*pFreq*0.04)*(pAmp/AMAX)*22;
+    if(x===0) pvC.moveTo(x,y); else pvC.lineTo(x,y);
+  }
+  pvC.strokeStyle='#ff2d55';pvC.lineWidth=2;pvC.stroke();
+  /* Label */
+  pvC.font='9px Orbitron';pvC.fillStyle='#ff2d5580';
+  pvC.fillText('A:'+pAmp+' F:'+pFreq.toFixed(1),4,56);
+}
+
+/* ========== Update ========== */
+function update(){
+  if(G.st!=='playing') return;
+  G.t++;
+
+  /* Input */
+  const as=2.2, fs=0.045;
+  if(K['w']||K['arrowup']||tState.au) G.amp=Math.min(AMAX,G.amp+as);
+  if(K['s']||K['arrowdown']||tState.ad) G.amp=Math.max(AMIN,G.amp-as);
+  if(K['d']||K['arrowright']||tState.fu) G.freq=Math.min(FMAX,G.freq+fs);
+  if(K['a']||K['arrowleft']||tState.fd) G.freq=Math.max(FMIN,G.freq-fs);
+
+  /* Spawn */
+  G.spT--;
+  if(G.spT<=0){spawnTarget();G.spT=G.spI;}
+
+  /* Targets */
+  const cx=W*CX_R;
+  for(let i=G.tgts.length-1;i>=0;i--){
+    const tg=G.tgts[i];
+    tg.x-=tg.spd;
+    if(!tg.checked && tg.x<=cx){
+      tg.checked=true;
+      const ad=Math.abs(G.amp-tg.amp)/(AMAX-AMIN);
+      const fd=Math.abs(G.freq-tg.freq)/(FMAX-FMIN);
+      const tol=Math.max(0.12, 0.26 - G.lvl*0.012);
+      if(ad<=tol && fd<=tol){
+        tg.passed=true; G.combo++;
+        const perf=ad<tol*.3&&fd<tol*.3;
+        const bp=perf?100:50;
+        G.score+=bp*Math.min(G.combo,12);
+        feedback(perf?'PERFECT':'GOOD',perf?'#ffd700':'#00ffd5');
+        G.flash=.25; G.flashCol='#00ffd5';
+        emitPts(cx,wY(cx,G.amp,G.freq,G.t),'#00ffd5',perf?35:18);
+        /* Level up */
+        const nl=Math.floor(G.score/600)+1;
+        if(nl>G.lvl){
+          G.lvl=nl;
+          G.spd=1.2+G.lvl*.14;
+          G.spI=Math.max(90,210-G.lvl*12);
+          G.gap=Math.max(36,60-G.lvl*2.2);
+        }
+      } else {
+        tg.passed=false; G.combo=0; G.lives--;
+        G.shake=12; G.flash=.35; G.flashCol='#ff2d55';
+        feedback('MISS','#ff2d55');
+        emitPts(cx,wY(cx,G.amp,G.freq,G.t),'#ff2d55',22);
+        if(G.lives<=0){endGame();return;}
+      }
+    }
+    /* Fade out checked targets */
+    if(tg.checked) tg.fadeOut=Math.max(0,tg.fadeOut-.02);
+    if(tg.x<-120||tg.fadeOut<=0) G.tgts.splice(i,1);
+  }
+
+  /* Particles */
+  for(let i=G.pts.length-1;i>=0;i--){
+    const p=G.pts[i];
+    p.x+=p.vx;p.y+=p.vy;p.life-=p.dc;p.vx*=.97;p.vy*=.97;
+    if(p.life<=0) G.pts.splice(i,1);
+  }
+
+  G.shake*=.84; G.flash*=.88;
+  if(G.fbT>0) G.fbT--;
+  for(const d of G.bgP){d.x-=d.s;if(d.x<-5)d.x=W+5;}
+  updateHUD(); drawPreview();
+}
+
+/* ========== Draw ========== */
+function draw(){
+  c.save();
+  if(G.shake>.4) c.translate((Math.random()-.5)*G.shake,(Math.random()-.5)*G.shake);
+
+  /* Background gradient */
+  const bg=c.createLinearGradient(0,0,0,H);
+  bg.addColorStop(0,'#060610');bg.addColorStop(0.5,'#0a0a1e');bg.addColorStop(1,'#060610');
+  c.fillStyle=bg;c.fillRect(0,0,W,H);
+
+  /* Grid */
+  c.strokeStyle='rgba(255,255,255,0.025)';c.lineWidth=1;
+  const gs=65,go=(G.t*.3)%gs;
+  for(let x=-go;x<W;x+=gs){c.beginPath();c.moveTo(x,0);c.lineTo(x,H);c.stroke();}
+  for(let y=0;y<H;y+=gs){c.beginPath();c.moveTo(0,y);c.lineTo(W,y);c.stroke();}
+
+  /* Bg particles */
+  for(const d of G.bgP){
+    c.beginPath();c.arc(d.x,d.y,Math.max(.1,d.r),0,Math.PI*2);
+    c.fillStyle=`rgba(0,255,213,${d.a})`;c.fill();
+  }
+
+  /* Center reference line */
+  c.beginPath();c.moveTo(0,H/2);c.lineTo(W,H/2);
+  c.strokeStyle='rgba(255,255,255,0.03)';c.lineWidth=1;c.stroke();
+
+  if(G.st==='playing'){
+    /* Check zone */
+    const cx=W*CX_R;
+    /* Pulsing check zone */
+    const nearTarget=G.tgts.find(t=>!t.checked&&Math.abs(t.x-cx)<150);
+    const pulseA=nearTarget?.15+.08*Math.sin(G.t*.1):.04;
+    c.beginPath();c.moveTo(cx,0);c.lineTo(cx,H);
+    c.strokeStyle=`rgba(0,255,213,${pulseA})`;c.lineWidth=2;
+    c.setLineDash([4,12]);c.stroke();c.setLineDash([]);
+
+    /* "SYNC" label */
+    c.save();c.globalAlpha=pulseA*3;c.font='9px Orbitron';c.textAlign='center';
+    c.fillStyle='rgba(0,255,213,0.5)';c.fillText('SYNC',cx,20);c.restore();
+
+    /* Draw targets */
+    for(const tg of G.tgts) drawTarget(tg,cx);
+
+    /* Player wave - trail */
+    c.save();c.globalAlpha=.12;c.beginPath();
+    for(let x=0;x<W;x+=2){const y=wY(x,G.amp,G.freq,G.t-4);x===0?c.moveTo(x,y):c.lineTo(x,y);}
+    c.strokeStyle='#00ffd5';c.lineWidth=6;c.stroke();c.restore();
+
+    /* Player wave - glow */
+    c.save();c.shadowColor='#00ffd5';c.shadowBlur=18;c.beginPath();
+    for(let x=0;x<W;x+=2){const y=wY(x,G.amp,G.freq,G.t);x===0?c.moveTo(x,y):c.lineTo(x,y);}
+    c.strokeStyle='#00ffd5';c.lineWidth=3;c.stroke();c.restore();
+
+    /* Player wave - core */
+    c.beginPath();
+    for(let x=0;x<W;x+=2){const y=wY(x,G.amp,G.freq,G.t);x===0?c.moveTo(x,y):c.lineTo(x,y);}
+    c.strokeStyle='#b0fff4';c.lineWidth=1.2;c.stroke();
+
+    /* Wave head glow at check zone */
+    const headY=wY(cx,G.amp,G.freq,G.t);
+    const grad=c.createRadialGradient(cx,headY,0,cx,headY,25);
+    grad.addColorStop(0,'rgba(0,255,213,0.35)');grad.addColorStop(1,'rgba(0,255,213,0)');
+    c.fillStyle=grad;c.fillRect(cx-25,headY-25,50,50);
+  }
+
+  /* Menu / Over bg wave */
+  if(G.st==='menu'||G.st==='over'){
+    G.t++;
+    c.save();c.shadowColor='#00ffd5';c.shadowBlur=16;c.beginPath();
+    for(let x=0;x<W;x+=2){
+      const y=H/2+Math.sin(x*.02+G.t*.015)*80*Math.sin(G.t*.005);
+      x===0?c.moveTo(x,y):c.lineTo(x,y);
+    }
+    c.strokeStyle='rgba(0,255,213,0.25)';c.lineWidth=2;c.stroke();c.restore();
+    c.beginPath();
+    for(let x=0;x<W;x+=2){
+      const y=H/2+Math.sin(x*.032+G.t*.02+1)*55;
+      x===0?c.moveTo(x,y):c.lineTo(x,y);
+    }
+    c.strokeStyle='rgba(255,45,85,0.12)';c.lineWidth=1;c.stroke();
+    c.beginPath();
+    for(let x=0;x<W;x+=2){
+      const y=H/2+Math.sin(x*.045+G.t*.025+2.5)*35;
+      x===0?c.moveTo(x,y):c.lineTo(x,y);
+    }
+    c.strokeStyle='rgba(167,139,250,0.08)';c.lineWidth=1;c.stroke();
+  }
+
+  /* Particles */
+  for(const p of G.pts){
+    c.beginPath();c.arc(p.x,p.y,Math.max(.1,p.r*p.life),0,Math.PI*2);
+    c.globalAlpha=p.life;c.fillStyle=p.col;c.fill();c.globalAlpha=1;
+  }
+
+  /* Flash overlay */
+  if(G.flash>.005){c.fillStyle=G.flashCol;c.globalAlpha=G.flash*.25;c.fillRect(0,0,W,H);c.globalAlpha=1;}
+
+  /* Feedback text */
+  if(G.fbT>0&&G.st==='playing'){
+    const cx=W*CX_R, fy=H/2-90;
+    const al=Math.min(1,G.fbT/25);
+    const sc=1+(1-G.fbT/70)*.4;
+    c.save();c.globalAlpha=al;
+    c.font=`900 ${Math.round(26*sc)}px Orbitron`;c.textAlign='center';
+    c.fillStyle=G.fbCol;c.shadowColor=G.fbCol;c.shadowBlur=20;
+    c.fillText(G.fbTxt,cx,fy);c.restore();
+  }
+
+  c.restore();
+}
+
+function drawTarget(tg,cx){
+  const bw=36, hb=bw/2, gh=G.gap/2;
+  const dist=Math.abs(tg.x-cx);
+  const near=Math.max(0,1-dist/(W*.45));
+  const al=tg.fadeOut;
+
+  /* Dark band */
+  c.fillStyle=`rgba(15,8,28,${(.45+near*.3)*al})`;
+  c.fillRect(tg.x-hb,0,bw,H);
+
+  /* Band edges */
+  c.strokeStyle=`rgba(255,45,85,${(.2+near*.45)*al})`;c.lineWidth=1;
+  c.beginPath();c.moveTo(tg.x-hb,0);c.lineTo(tg.x-hb,H);c.stroke();
+  c.beginPath();c.moveTo(tg.x+hb,0);c.lineTo(tg.x+hb,H);c.stroke();
+
+  /* Wave tunnel fill */
+  c.beginPath();
+  for(let dx=-hb;dx<=hb;dx+=1){
+    const wy=wY(tg.x+dx,tg.amp,tg.freq,G.t)-gh;
+    dx===-hb?c.moveTo(tg.x+dx,wy):c.lineTo(tg.x+dx,wy);
+  }
+  for(let dx=hb;dx>=-hb;dx-=1){
+    const wy=wY(tg.x+dx,tg.amp,tg.freq,G.t)+gh;
+    c.lineTo(tg.x+dx,wy);
+  }
+  c.closePath();
+  c.fillStyle=`rgba(255,45,85,${(.04+near*.08)*al})`;c.fill();
+
+  /* Tunnel edges */
+  c.lineWidth=2;
+  // Upper
+  c.beginPath();
+  for(let dx=-hb;dx<=hb;dx+=1){
+    const wy=wY(tg.x+dx,tg.amp,tg.freq,G.t)-gh;
+    dx===-hb?c.moveTo(tg.x+dx,wy):c.lineTo(tg.x+dx,wy);
+  }
+  c.strokeStyle=`rgba(255,45,85,${(.4+near*.6)*al})`;c.stroke();
+  // Lower
+  c.beginPath();
+  for(let dx=-hb;dx<=hb;dx+=1){
+    const wy=wY(tg.x+dx,tg.amp,tg.freq,G.t)+gh;
+    dx===-hb?c.moveTo(tg.x+dx,wy):c.lineTo(tg.x+dx,wy);
+  }
+  c.stroke();
+
+  /* Target glow near check zone */
+  if(near>.5){
+    const gy=wY(tg.x,tg.amp,tg.freq,G.t);
+    const gr=c.createRadialGradient(tg.x,gy,0,tg.x,gy,40);
+    gr.addColorStop(0,`rgba(255,45,85,${.12*near*al})`);
+    gr.addColorStop(1,'rgba(255,45,85,0)');
+    c.fillStyle=gr;c.fillRect(tg.x-40,gy-40,80,80);
+  }
+
+  /* Params label */
+  c.save();c.globalAlpha=(.35+near*.5)*al;
+  c.font='10px Orbitron';c.textAlign='center';c.fillStyle='#ff2d55';
+  c.fillText('A:'+Math.round(tg.amp),tg.x,28);
+  c.fillText('F:'+tg.freq.toFixed(1),tg.x,42);
+  c.restore();
+
+  /* Success/fail tint */
+  if(tg.checked){
+    const tCol=tg.passed?'rgba(0,255,213,':'rgba(255,45,85,';
+    c.fillStyle=tCol+(.08*al)+')';c.fillRect(tg.x-hb,0,bw,H);
+  }
+}
+
+/* ========== Main Loop ========== */
+function loop(){update();draw();requestAnimationFrame(loop);}
+loop();
+
+/* ========== Button Events ========== */
+document.getElementById('btnStart').addEventListener('click',startGame);
+document.getElementById('btnRetry').addEventListener('click',startGame);
+
+/* Keyboard start */
+addEventListener('keydown',e=>{
+  if(e.key==='Enter'||e.key===' '){
+    if(G.st==='menu') startGame();
+    else if(G.st==='over') startGame();
+  }
+});
+</script>
+</body>
+</html>

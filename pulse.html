@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BINARY PULSE</title>
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Space+Mono&display=swap" rel="stylesheet">
+<script src="https://cdn.tailwindcss.com"></script>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+<style>
+:root{--bg:#030305;--fg:#e0e8f0;--muted:#3a3f5c;--accent:#00ffd5;--danger:#ff2d55;--gold:#ffd700;--card:#0a0a12;--border:#1a1a2e;--cyan:#00ffd5;--pink:#ff2d55}
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font-family:'Space Mono',monospace;overflow:hidden;height:100vh;width:100vw;user-select:none;cursor:none}
+canvas#gc{display:block;position:fixed;inset:0;z-index:0}
+.scr{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;z-index:20;background:rgba(3,3,5,0.9);backdrop-filter:blur(12px);transition:opacity .4s ease}
+.scr.off{opacity:0;pointer-events:none}
+.orb{font-family:'Orbitron',sans-serif}
+.btn-go{background:linear-gradient(135deg,var(--cyan),#00b89c);color:#030305;font-family:'Orbitron',sans-serif;font-weight:700;padding:14px 48px;border:none;border-radius:8px;font-size:17px;cursor:pointer;transition:all .3s;letter-spacing:3px}
+.btn-go:hover{transform:translateY(-3px);box-shadow:0 0 40px rgba(0,255,213,0.4)}
+.hud{position:fixed;top:0;left:0;right:0;padding:20px 30px;display:flex;justify-content:space-between;align-items:flex-start;z-index:10;pointer-events:none}
+.hud-block{text-align:left}
+.hud-label{font-size:9px;text-transform:uppercase;letter-spacing:2px;color:var(--muted);margin-bottom:2px}
+.hud-val{font-family:'Orbitron',sans-serif;font-size:24px;font-weight:900}
+.energy-bar{position:fixed;bottom:30px;left:50%;transform:translateX(-50%);width:200px;height:6px;background:rgba(255,255,255,0.05);border-radius:3px;z-index:10;overflow:hidden;pointer-events:none}
+.energy-fill{height:100%;width:100%;background:linear-gradient(90deg,var(--cyan),var(--pink));border-radius:3px;transition:width .2s ease}
+.pulse-hint{position:fixed;bottom:50px;left:50%;transform:translateX(-50%);z-index:10;pointer-events:none;font-size:11px;color:var(--muted);letter-spacing:2px;opacity:0.6}
+@keyframes fadeUp{from{opacity:0;transform:translateY(24px)}to{opacity:1;transform:translateY(0)}}
+.anim-in{animation:fadeUp .5s ease-out both}
+@media(prefers-reduced-motion:reduce){*{animation-duration:.01ms!important}}
+</style>
+</head>
+<body>
+
+<canvas id="gc"></canvas>
+
+<!-- HUD -->
+<div class="hud" id="hud" style="display:none">
+  <div class="hud-block"><div class="hud-label">Score</div><div class="hud-val" id="hScore" style="color:var(--gold)">0</div></div>
+  <div class="hud-block" style="text-align:center"><div class="hud-label">Combo</div><div class="hud-val" id="hCombo" style="color:var(--fg)">x1</div></div>
+  <div class="hud-block" style="text-align:right"><div class="hud-label">Lives</div><div class="hud-val" id="hLives" style="color:var(--danger)">3</div></div>
+</div>
+
+<div class="energy-bar" id="eBar" style="display:none"><div class="energy-fill" id="eFill"></div></div>
+<div class="pulse-hint" id="pHint" style="display:none">HOLD TO PULSE</div>
+
+<!-- Menu -->
+<div class="scr" id="menuScr">
+  <div class="text-center anim-in" style="max-width:400px;padding:20px">
+    <h1 class="orb mb-2" style="font-size:42px;font-weight:900;letter-spacing:4px"><span style="color:var(--cyan)">BINARY</span> <span style="color:var(--pink)">PULSE</span></h1>
+    <p class="mb-8" style="color:var(--muted);font-size:13px;line-height:1.8">
+      Control a binary star system. Absorb energy that matches your color.<br>
+      Repel the wrong colors to survive.
+    </p>
+    <div class="mb-8 text-left mx-auto" style="max-width:260px">
+      <div class="flex items-center gap-3 mb-3">
+        <i class="fas fa-computer-mouse" style="color:var(--cyan);width:30px;text-align:center"></i>
+        <span style="font-size:13px">Move cursor to steer orbit</span>
+      </div>
+      <div class="flex items-center gap-3 mb-3">
+        <i class="fas fa-hand-pointer" style="color:var(--pink);width:30px;text-align:center"></i>
+        <span style="font-size:13px">Hold click to Pulse (Gravity Well)</span>
+      </div>
+      <div class="flex items-center gap-3 mb-3">
+        <span style="display:inline-block;width:12px;height:12px;background:var(--cyan);border-radius:50%;margin-left:2px;margin-right:2px"></span>
+        <span style="font-size:13px">Cyan star absorbs Cyan energy</span>
+      </div>
+      <div class="flex items-center gap-3">
+        <span style="display:inline-block;width:12px;height:12px;background:var(--pink);border-radius:50%;margin-left:2px;margin-right:2px"></span>
+        <span style="font-size:13px">Pink star absorbs Pink energy</span>
+      </div>
+    </div>
+    <button class="btn-go" onclick="startGame()">IGNITE</button>
+  </div>
+</div>
+
+<!-- Game Over -->
+<div class="scr off" id="overScr">
+  <div class="text-center anim-in" style="max-width:340px;padding:20px">
+    <h2 class="orb mb-2" style="font-size:30px;font-weight:900;color:var(--danger)">COLLAPSE</h2>
+    <p class="mb-6" style="color:var(--muted);font-size:13px">The binary system collapsed.</p>
+    <div class="mb-2"><div class="hud-label">Final Score</div><div class="orb" id="fScore" style="font-size:40px;font-weight:900;color:var(--gold)">0</div></div>
+    <div class="mb-8"><div class="hud-label">Best Score</div><div class="orb" id="bScore" style="font-size:20px;font-weight:700;color:var(--fg)">0</div></div>
+    <button class="btn-go" onclick="startGame()">REIGNITE</button>
+  </div>
+</div>
+
+<script>
+const cv = document.getElementById('gc');
+const ctx = cv.getContext('2d');
+let W, H;
+function resize(){ W = cv.width = innerWidth; H = cv.height = innerHeight; }
+resize();
+addEventListener('resize', resize);
+
+/* Audio */
+let audioCtx=null, gainMain=null;
+function initAudio(){if(!audioCtx){try{audioCtx=new(window.AudioContext||window.webkitAudioContext)();gainMain=audioCtx.createGain();gainMain.gain.value=0.15;gainMain.connect(audioCtx.destination);}catch(e){}}}
+function playTone(f,d,t,v){if(!audioCtx)return;try{const o=audioCtx.createOscillator(),g=audioCtx.createGain();o.type=t||'sine';o.frequency.value=f;g.gain.value=v||0.08;o.connect(g);g.connect(gainMain);o.start();g.gain.exponentialRampToValueAtTime(0.001,audioCtx.currentTime+d);o.stop(audioCtx.currentTime+d+0.05);}catch(e){}}
+
+/* Game State */
+const G = {
+  st:'menu', score:0, best:+(localStorage.getItem('bp_b')||0), lives:3, combo:1,
+  pivotX:0, pivotY:0, targetX:0, targetY:0,
+  angle:0, orbitBase:60, orbitCurrent:60, isPulsing:false, pulseEnergy:100,
+  orbs:[ {color:'#00ffd5', trail:[]}, {color:'#ff2d55', trail:[]} ],
+  enemies:[], particles:[], waves:[],
+  t:0, spawnT:0, spawnI:50, diff:1,
+  shake:0
+};
+
+/* Input */
+const mouse = {x:W/2, y:H/2};
+addEventListener('mousemove', e=>{mouse.x=e.clientX;mouse.y=e.clientY;});
+addEventListener('touchmove', e=>{e.preventDefault();mouse.x=e.touches[0].clientX;mouse.y=e.touches[0].clientY;},{passive:false});
+addEventListener('mousedown', ()=>{G.isPulsing=true;initAudio();if(audioCtx&&audioCtx.state==='suspended')audioCtx.resume();});
+addEventListener('mouseup', ()=>G.isPulsing=false);
+addEventListener('touchstart', e=>{G.isPulsing=true;initAudio();if(audioCtx&&audioCtx.state==='suspended')audioCtx.resume();});
+addEventListener('keydown', e=>{if(e.code==='Space'){e.preventDefault();G.isPulsing=true;}});
+addEventListener('keyup', e=>{if(e.code==='Space')G.isPulsing=false;});
+
+function startGame(){
+  G.st='playing'; G.score=0; G.lives=3; G.combo=1; G.diff=1;
+  G.pivotX=W/2; G.pivotY=H/2; G.orbitCurrent=60; G.pulseEnergy=100;
+  G.orbs[0].trail=[]; G.orbs[1].trail=[]; G.isPulsing=false;
+  G.enemies=[]; G.particles=[]; G.waves=[]; G.t=0; G.spawnT=0; G.spawnI=50;
+  document.getElementById('menuScr').style.display='none';
+  document.getElementById('overScr').style.display='none';
+  document.getElementById('hud').style.display='flex';
+  document.getElementById('eBar').style.display='block';
+  document.getElementById('pHint').style.display='block';
+  document.body.style.cursor='none';
+}
+
+function endGame(){
+  G.st='over';
+  if(G.score>G.best){G.best=G.score;localStorage.setItem('bp_b',G.best);}
+  document.getElementById('fScore').textContent=G.score;
+  document.getElementById('bScore').textContent=G.best;
+  document.getElementById('overScr').style.display='flex';
+  document.getElementById('hud').style.display='none';
+  document.getElementById('eBar').style.display='none';
+  document.getElementById('pHint').style.display='none';
+  document.body.style.cursor='default';
+  playTone(80,0.8,'sawtooth',0.15);
+}
+
+function emitPts(x,y,col,n,spd){
+  for(let i=0;i<n;i++){
+    const a=Math.random()*Math.PI*2, s=Math.random()*(spd||4)+1;
+    G.particles.push({x,y,vx:Math.cos(a)*s,vy:Math.sin(a)*s,life:1,dc:0.025+Math.random()*0.02,r:Math.random()*2.5+0.5,col});
+  }
+}
+
+function addWave(x,y,col){G.waves.push({x,y,r:10,maxR:120,a:0.5,col});}
+
+/* Update */
+function update(){
+  if(G.st!=='playing') return;
+  G.t++;
+  G.diff = 1 + G.t * 0.0002;
+
+  /* Pivot Movement (lerp to mouse) */
+  G.targetX = mouse.x; G.targetY = mouse.y;
+  G.pivotX += (G.targetX - G.pivotX) * 0.08;
+  G.pivotY += (G.targetY - G.pivotY) * 0.08;
+
+  /* Pulse Logic */
+  if(G.isPulsing && G.pulseEnergy > 0){
+    G.orbitCurrent += (140 - G.orbitCurrent) * 0.1;
+    G.pulseEnergy = Math.max(0, G.pulseEnergy - 1.2);
+    if(G.t%8===0) addWave(G.pivotX, G.pivotY, 'rgba(255,255,255,0.1)');
+  } else {
+    G.orbitCurrent += (60 - G.orbitCurrent) * 0.1;
+    G.pulseEnergy = Math.min(100, G.pulseEnergy + 0.4);
+  }
+
+  document.getElementById('eFill').style.width = G.pulseEnergy + '%';
+
+  /* Orbital Rotation */
+  const orbitSpeed = 0.04 + (G.isPulsing ? 0.01 : 0);
+  G.angle += orbitSpeed;
+
+  /* Update Orb Positions & Trails */
+  for(let i=0; i<2; i++){
+    const aOff = i * Math.PI;
+    const ox = G.pivotX + Math.cos(G.angle + aOff) * G.orbitCurrent;
+    const oy = G.pivotY + Math.sin(G.angle + aOff) * G.orbitCurrent;
+    G.orbs[i].x = ox; G.orbs[i].y = oy;
+    G.orbs[i].trail.push({x:ox, y:oy});
+    if(G.orbs[i].trail.length > 25) G.orbs[i].trail.shift();
+  }
+
+  /* Spawn Enemies */
+  G.spawnT--;
+  if(G.spawnT <= 0){
+    const ang = Math.random() * Math.PI * 2;
+    const dist = Math.max(W, H) * 0.7;
+    const col = Math.random() < 0.5 ? '#00ffd5' : '#ff2d55';
+    G.enemies.push({
+      x: G.pivotX + Math.cos(ang) * dist,
+      y: G.pivotY + Math.sin(ang) * dist,
+      r: 8 + Math.random()*4,
+      color: col,
+      speed: (1.5 + Math.random() * 1.5) * G.diff
+    });
+    G.spawnT = Math.max(15, G.spawnI / G.diff);
+  }
+
+  /* Update Enemies */
+  for(let i=G.enemies.length-1; i>=0; i--){
+    const e = G.enemies[i];
+    const dx = G.pivotX - e.x;
+    const dy = G.pivotY - e.y;
+    const dist = Math.sqrt(dx*dx + dy*dy);
+    
+    /* Normalized direction */
+    const vx = (dx / dist) * e.speed;
+    const vy = (dy / dist) * e.speed;
+    
+    /* Pulse Gravity Effect */
+    if(G.isPulsing && G.pulseEnergy > 0){
+      if(e.color === G.orbs[0].color || e.color === G.orbs[1].color){
+        // Attract matching colors strongly
+        e.x += vx * 1.8; e.y += vy * 1.8;
+      } else {
+        // Repel mismatched colors
+        e.x -= vx * 1.2; e.y -= vy * 1.2;
+      }
+    } else {
+      e.x += vx; e.y += vy;
+    }
+
+    /* Collision with Orbs */
+    let hit = false;
+    for(let j=0; j<2; j++){
+      const o = G.orbs[j];
+      const odx = o.x - e.x, ody = o.y - e.y;
+      const oDist = Math.sqrt(odx*odx + ody*ody);
+      
+      if(oDist < e.r + 15){
+        hit = true;
+        if(e.color === o.color){
+          /* Absorb! */
+          G.score += 10 * G.combo;
+          G.combo++;
+          emitPts(e.x, e.y, e.color, 20, 6);
+          addWave(e.x, e.y, e.color);
+          G.shake = 4;
+          playTone(440 + G.combo*20, 0.1, 'sine', 0.1);
+        } else {
+          /* Damage! */
+          G.lives--;
+          G.combo = 1;
+          G.shake = 15;
+          emitPts(e.x, e.y, '#ffffff', 30, 8);
+          addWave(e.x, e.y, '#ff2d55');
+          playTone(100, 0.4, 'sawtooth', 0.15);
+          if(G.lives <= 0) endGame();
+        }
+        break;
+      }
+    }
+
+    if(hit || dist < 20 || e.x < -100 || e.x > W+100 || e.y < -100 || e.y > H+100){
+      G.enemies.splice(i, 1);
+    }
+  }
+
+  /* Particles */
+  for(let i=G.particles.length-1; i>=0; i--){
+    const p = G.particles[i];
+    p.x += p.vx; p.y += p.vy; p.life -= p.dc; p.vx *= 0.96; p.vy *= 0.96;
+    if(p.life <= 0) G.particles.splice(i, 1);
+  }
+
+  /* Waves */
+  for(let i=G.waves.length-1; i>=0; i--){
+    const w = G.waves[i];
+    w.r += 4; w.a -= 0.02;
+    if(w.a <= 0) G.waves.splice(i, 1);
+  }
+
+  G.shake *= 0.85;
+  document.getElementById('hScore').textContent = G.score;
+  document.getElementById('hCombo').textContent = 'x' + G.combo;
+  document.getElementById('hLives').textContent = G.lives;
+}
+
+/* Draw */
+function draw(){
+  ctx.save();
+  if(G.shake > 0.5) ctx.translate((Math.random()-.5)*G.shake, (Math.random()-.5)*G.shake);
+
+  /* Background */
+  ctx.fillStyle = '#030305'; ctx.fillRect(0,0,W,H);
+
+  /* Grid dots */
+  ctx.fillStyle = 'rgba(255,255,255,0.04)';
+  const gs = 50;
+  const ox = (G.t*0.2)%gs, oy = (G.t*0.1)%gs;
+  for(let x=-ox; x<W; x+=gs) for(let y=-oy; y<H; y+=gs) ctx.fillRect(x, y, 1, 1);
+
+  if(G.st === 'playing' || G.st === 'over'){
+    /* Waves (Rings) */
+    for(const w of G.waves){
+      ctx.beginPath(); ctx.arc(w.x, w.y, Math.max(1, w.r), 0, Math.PI*2);
+      ctx.strokeStyle = w.col; ctx.globalAlpha = Math.max(0, w.a); ctx.lineWidth = 2; ctx.stroke(); ctx.globalAlpha = 1;
+    }
+
+    /* Enemies */
+    for(const e of G.enemies){
+      ctx.save();
+      ctx.shadowColor = e.color; ctx.shadowBlur = 15;
+      ctx.beginPath(); ctx.arc(e.x, e.y, Math.max(1, e.r), 0, Math.PI*2);
+      ctx.fillStyle = e.color; ctx.fill();
+      ctx.restore();
+    }
+
+    /* Trails */
+    for(let i=0; i<2; i++){
+      const tr = G.orbs[i].trail;
+      if(tr.length < 2) continue;
+      for(let j=1; j<tr.length; j++){
+        const alpha = (j / tr.length) * 0.7;
+        const width = (j / tr.length) * 12;
+        ctx.beginPath();
+        ctx.moveTo(tr[j-1].x, tr[j-1].y);
+        ctx.lineTo(tr[j].x, tr[j].y);
+        ctx.strokeStyle = G.orbs[i].color;
+        ctx.globalAlpha = alpha;
+        ctx.lineWidth = Math.max(1, width);
+        ctx.lineCap = 'round';
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    /* Pivot Connection */
+    ctx.beginPath();
+    ctx.moveTo(G.orbs[0].x, G.orbs[0].y);
+    ctx.lineTo(G.pivotX, G.pivotY);
+    ctx.lineTo(G.orbs[1].x, G.orbs[1].y);
+    ctx.strokeStyle = 'rgba(255,255,255,0.15)'; ctx.lineWidth = 2; ctx.stroke();
+
+    /* Pivot Core */
+    ctx.save();
+    ctx.shadowColor = '#ffffff'; ctx.shadowBlur = 20;
+    ctx.beginPath(); ctx.arc(G.pivotX, G.pivotY, 5, 0, Math.PI*2);
+    ctx.fillStyle = '#ffffff'; ctx.fill();
+    ctx.restore();
+
+    /* Orbs */
+    for(let i=0; i<2; i++){
+      const o = G.orbs[i];
+      ctx.save();
+      ctx.shadowColor = o.color; ctx.shadowBlur = 25;
+      ctx.beginPath(); ctx.arc(o.x, o.y, 12, 0, Math.PI*2);
+      ctx.fillStyle = o.color; ctx.fill();
+      /* Inner bright core */
+      ctx.beginPath(); ctx.arc(o.x, o.y, 5, 0, Math.PI*2);
+      ctx.fillStyle = '#ffffff'; ctx.fill();
+      ctx.restore();
+    }
+
+    /* Particles */
+    for(const p of G.particles){
+      ctx.beginPath(); ctx.arc(p.x, p.y, Math.max(0.1, p.r * p.life), 0, Math.PI*2);
+      ctx.globalAlpha = p.life; ctx.fillStyle = p.col; ctx.fill(); ctx.globalAlpha = 1;
+    }
+  }
+
+  /* Menu Background Effect */
+  if(G.st === 'menu'){
+    G.t++;
+    ctx.save();
+    ctx.globalAlpha = 0.2;
+    for(let i=0; i<2; i++){
+      const col = i===0?'#00ffd5':'#ff2d55';
+      ctx.beginPath();
+      for(let x=0; x<W; x+=2){
+        const y = H/2 + Math.sin(x*0.02 + G.t*0.02 + i*Math.PI) * 80;
+        x===0?ctx.moveTo(x,y):ctx.lineTo(x,y);
+      }
+      ctx.strokeStyle = col; ctx.lineWidth = 4; ctx.shadowColor = col; ctx.shadowBlur = 20; ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  ctx.restore();
+}
+
+function loop(){update();draw();requestAnimationFrame(loop);}
+loop();
+</script>
+</body>
+</html>
